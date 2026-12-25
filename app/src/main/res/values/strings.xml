@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">بوابة الجامعة</string>
-    <string name="university_name">جامعة تكنولوجيا المعلومات والاتصالات</string>
+    <string name="app_name">جامعة وسام</string>
+    <string name="university_name">جامعة وسام</string>
     <string name="university_subtitle">البوابة الرقمية الموحدة</string>
     <string name="nav_home">الرئيسية</string>
     <string name="nav_gallery">صور</string>

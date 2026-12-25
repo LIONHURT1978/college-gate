@@ -232,7 +232,7 @@ fun AboutAppScreen(
                         accent = MaterialTheme.colorScheme.primary,
                         onPrimaryClick = {
                             val mail = profile.email.ifBlank { "hwisam333@gmail.com" }
-                            openSafeExternalLink(context, "mailto:$mail?subject=طلب تطوير وتعديل بوابة الجامعة")
+                            openSafeExternalLink(context, "mailto:$mail?subject=طلب تطوير وتعديل تطبيق جامعة وسام")
                         },
                         onCopy = {
                             val mail = profile.email.ifBlank { "hwisam333@gmail.com" }
@@ -292,7 +292,7 @@ fun AboutAppScreen(
                     Button(
                         onClick = {
                             val mail = profile.email.ifBlank { "hwisam333@gmail.com" }
-                            openSafeExternalLink(context, "mailto:$mail?subject=تطوير وتعديل تطبيق بوابة الجامعة")
+                            openSafeExternalLink(context, "mailto:$mail?subject=تطوير وتعديل تطبيق جامعة وسام")
                         },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -323,7 +323,7 @@ fun AboutAppScreen(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    AppFeatureRow(icon = Icons.Rounded.Verified, text = "الإصدار: ${profile.appVersion} — بوابة الجامعة الرقمية")
+                    AppFeatureRow(icon = Icons.Rounded.Verified, text = "الإصدار: ${profile.appVersion} — تطبيق جامعة وسام الرقمي")
                     AppFeatureRow(icon = Icons.Rounded.Security, text = "تشفير كامل لكلمات المرور (PBKDF2) وحسابات حصرية عبر مدير النظام")
                     AppFeatureRow(icon = Icons.Rounded.TableView, text = "استيراد جماعي لـ 500+ حساب طالب/موظف عبر ملفات Excel (.xlsx / .csv)")
                     AppFeatureRow(icon = Icons.Rounded.Newspaper, text = "نشر وتحديث الأخبار والفيديوهات مباشرة من لوحة الإدارة")

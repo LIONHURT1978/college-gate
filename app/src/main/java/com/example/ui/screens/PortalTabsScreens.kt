@@ -470,8 +470,8 @@ fun ContactScreen(
                     ContactInfoRow(
                         icon = Icons.Rounded.Email,
                         title = "البريد الرسمي",
-                        value = "info@uoitc.edu.iq",
-                        onClick = { openSafeExternalLink(context, "mailto:info@uoitc.edu.iq") }
+                        value = "hwisam333@gmail.com",
+                        onClick = { openSafeExternalLink(context, "mailto:hwisam333@gmail.com") }
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     ContactInfoRow(

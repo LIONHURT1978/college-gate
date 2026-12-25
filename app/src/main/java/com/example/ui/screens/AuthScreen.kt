@@ -56,14 +56,14 @@ fun AuthScreen(
             ) {
                 UniversityEmblem(modifier = Modifier.size(92.dp))
                 Text(
-                    text = "بوابة الجامعة الرقمية",
+                    text = "بوابة جامعة وسام",
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "جامعة تكنولوجيا المعلومات والاتصالات",
+                    text = "جامعة وسام — البوابة الرقمية الموحدة",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.85f),
                     textAlign = TextAlign.Center
