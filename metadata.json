@@ -1,0 +1,6 @@
+{
+  "name": "بوابة الجامعة",
+  "description": "بوابة جامعية متكاملة لإدارة الأخبار والرواتب والخدمات والكليات وحسابات الطلبة والموظفين مع استيراد جماعي من Excel",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">بوابة الجامعة</string>
+    <string name="university_name">جامعة تكنولوجيا المعلومات والاتصالات</string>
+    <string name="university_subtitle">البوابة الرقمية الموحدة</string>
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_gallery">صور</string>
+    <string name="nav_services">الخدمات</string>
+    <string name="nav_colleges">الكليات</string>
+    <string name="nav_contact">تواصل</string>
+    <string name="menu_profile">الملف الشخصي</string>
+    <string name="menu_profile_sub">تعديل البيانات الشخصية</string>
+    <string name="menu_salaries">الرواتب</string>
+    <string name="menu_salaries_sub">عرض آخر راتب والأرشيف</string>
+    <string name="menu_documents">المستمسكات الشخصية</string>
+    <string name="menu_documents_sub">رفع وتحديث الوثائق الرسمية</string>
+    <string name="menu_family">إدارة العائلة</string>
+    <string name="menu_family_sub">معلومات الزوج/الزوجة والأطفال</string>
+    <string name="menu_admin">لوحة مدير النظام</string>
+    <string name="menu_admin_sub">إدارة الحسابات، Excel، والأخبار</string>
+    <string name="menu_logout">تسجيل الخروج</string>
+    <string name="latest_news">آخر الأخبار</string>
+    <string name="latest_videos">آخر الفيديوهات</string>
+    <string name="view_more">عرض المزيد</string>
+    <string name="share">مشاركة</string>
+    <string name="admin_only_notice">الحسابات تُنشأ حصراً من قبل مدير النظام ولا يتوفر تسجيل خارجي</string>
+    <string name="login_title">تسجيل الدخول</string>
+    <string name="setup_admin_title">تهيئة حساب مدير النظام</string>
+    <string name="setup_admin_subtitle">إعداد أولي لمرة واحدة: اختر اسم المستخدم وكلمة مرور مدير النظام لحماية البوابة وإدارة حسابات الطلبة والموظفين.</string>
+    <string name="cd_university_logo">شعار الجامعة</string>
+    <string name="cd_open_drawer">فتح القائمة الجانبية</string>
+    <string name="cd_open_salary">عرض تفاصيل الراتب</string>
+    <string name="cd_back">رجوع</string>
+    <string name="cd_share_news">مشاركة الخبر</string>
+    <string name="cd_play_video">تشغيل الفيديو</string>
+</resources>
