@@ -430,6 +430,217 @@ class PortalRepository(private val db: AppDatabase) {
         salaryDao.touchUserSalaries(userId, System.currentTimeMillis())
     }
 
+    suspend fun upsertMonthlySalaryForUser(
+        userId: Long,
+        monthLabel: String,
+        nominalSalary: Long,
+        totalAllowances: Long,
+        totalDeductions: Long,
+        allowanceItems: List<SalaryBreakdownInput>,
+        deductionItems: List<SalaryBreakdownInput>,
+        markAsLatest: Boolean = true
+    ): Boolean = withContext(Dispatchers.IO) {
+        val cleanMonth = monthLabel.trim().ifBlank { "كانون الأول - 2026" }
+        val resolvedAllowances = if (totalAllowances > 0L) totalAllowances else allowanceItems.sumOf { it.amount }
+        val resolvedDeductions = if (totalDeductions > 0L) totalDeductions else deductionItems.sumOf { it.amount }
+        val totalSalary = nominalSalary + resolvedAllowances
+        val netSalary = (totalSalary - resolvedDeductions).coerceAtLeast(0L)
+
+        val finalAllowItems = if (allowanceItems.isNotEmpty()) allowanceItems else if (resolvedAllowances > 0L) {
+            listOf(SalaryBreakdownInput("إجمالي المخصصات", resolvedAllowances))
+        } else emptyList()
+
+        val finalDeductItems = if (deductionItems.isNotEmpty()) deductionItems else if (resolvedDeductions > 0L) {
+            listOf(SalaryBreakdownInput("إجمالي الاستقطاعات", resolvedDeductions))
+        } else emptyList()
+
+        var updated = false
+        db.withTransaction {
+            if (markAsLatest) {
+                salaryDao.clearLatestFlag(userId)
+            }
+            val existing = salaryDao.findByUserAndMonth(userId, cleanMonth)
+            val recordId = if (existing != null) {
+                updated = true
+                salaryDao.updateSalaryRecord(
+                    existing.copy(
+                        nominalSalary = nominalSalary,
+                        totalAllowances = resolvedAllowances,
+                        totalSalary = totalSalary,
+                        totalDeductions = resolvedDeductions,
+                        netSalary = netSalary,
+                        isLatest = if (markAsLatest) true else existing.isLatest,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                salaryDao.deleteLineItemsForRecord(existing.id)
+                existing.id
+            } else {
+                salaryDao.insertSalaryRecord(
+                    SalaryRecordEntity(
+                        userId = userId,
+                        monthLabel = cleanMonth,
+                        nominalSalary = nominalSalary,
+                        totalAllowances = resolvedAllowances,
+                        totalSalary = totalSalary,
+                        totalDeductions = resolvedDeductions,
+                        netSalary = netSalary,
+                        isLatest = markAsLatest,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            val entities = mutableListOf<SalaryLineItemEntity>()
+            finalAllowItems.forEachIndexed { idx, item ->
+                entities.add(
+                    SalaryLineItemEntity(
+                        salaryRecordId = recordId,
+                        itemType = SalaryItemType.ALLOWANCE.name,
+                        title = item.title,
+                        amount = item.amount,
+                        sortOrder = idx + 1
+                    )
+                )
+            }
+            finalDeductItems.forEachIndexed { idx, item ->
+                entities.add(
+                    SalaryLineItemEntity(
+                        salaryRecordId = recordId,
+                        itemType = SalaryItemType.DEDUCTION.name,
+                        title = item.title,
+                        amount = item.amount,
+                        sortOrder = idx + 1
+                    )
+                )
+            }
+            if (entities.isNotEmpty()) {
+                salaryDao.insertLineItems(entities)
+            }
+        }
+        updated
+    }
+
+    suspend fun bulkImportMonthlySalaries(
+        rows: List<ParsedSalaryRow>,
+        defaultMonthLabel: String,
+        sourceFileName: String,
+        markAsLatest: Boolean = true
+    ): Result<SalaryImportResult> = withContext(Dispatchers.IO) {
+        if (rows.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("كشف الرواتب فارغ"))
+        }
+        val cleanDefaultMonth = defaultMonthLabel.trim().ifBlank { "كانون الأول - 2026" }
+        try {
+            val allUsers = userDao.getAllUsersOnce()
+            val byUsername = allUsers.associateBy { SecurityUtil.sanitizeUsername(it.username) }
+            val byCode = allUsers.filter { it.memberCode.isNotBlank() }.associateBy { it.memberCode.trim().lowercase() }
+            val byName = allUsers.associateBy { it.fullName.trim().replace(Regex("\\s+"), " ") }
+
+            var created = 0
+            var updated = 0
+            val unmatched = mutableListOf<String>()
+
+            db.withTransaction {
+                rows.forEach { row ->
+                    val uKey = SecurityUtil.sanitizeUsername(row.lookupUsername)
+                    val cKey = row.lookupMemberCode.trim().lowercase()
+                    val nKey = row.lookupFullName.trim().replace(Regex("\\s+"), " ")
+
+                    val matchedUser = (if (uKey.isNotBlank()) byUsername[uKey] else null)
+                        ?: (if (cKey.isNotBlank()) byCode[cKey] else null)
+                        ?: (if (nKey.isNotBlank()) byName[nKey] else null)
+
+                    if (matchedUser == null) {
+                        unmatched.add(row.lookupFullName.ifBlank { row.lookupUsername.ifBlank { row.lookupMemberCode } })
+                        return@forEach
+                    }
+
+                    // Update optional grade/step if provided in spreadsheet
+                    if (row.salaryGrade.isNotBlank() || row.salaryStep.isNotBlank()) {
+                        userDao.updateUser(
+                            matchedUser.copy(
+                                salaryGrade = row.salaryGrade.ifBlank { matchedUser.salaryGrade },
+                                salaryStep = row.salaryStep.ifBlank { matchedUser.salaryStep }
+                            )
+                        )
+                    }
+
+                    val targetMonth = row.monthLabel.trim().ifBlank { cleanDefaultMonth }
+                    val resolvedAllowances = if (row.totalAllowances > 0L) row.totalAllowances else row.allowanceItems.sumOf { it.amount }
+                    val resolvedDeductions = if (row.totalDeductions > 0L) row.totalDeductions else row.deductionItems.sumOf { it.amount }
+                    val totalSalary = row.nominalSalary + resolvedAllowances
+                    val netSalary = (totalSalary - resolvedDeductions).coerceAtLeast(0L)
+
+                    if (markAsLatest) {
+                        salaryDao.clearLatestFlag(matchedUser.id)
+                    }
+                    val existing = salaryDao.findByUserAndMonth(matchedUser.id, targetMonth)
+                    val recordId = if (existing != null) {
+                        updated++
+                        salaryDao.updateSalaryRecord(
+                            existing.copy(
+                                nominalSalary = row.nominalSalary,
+                                totalAllowances = resolvedAllowances,
+                                totalSalary = totalSalary,
+                                totalDeductions = resolvedDeductions,
+                                netSalary = netSalary,
+                                isLatest = if (markAsLatest) true else existing.isLatest,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                        salaryDao.deleteLineItemsForRecord(existing.id)
+                        existing.id
+                    } else {
+                        created++
+                        salaryDao.insertSalaryRecord(
+                            SalaryRecordEntity(
+                                userId = matchedUser.id,
+                                monthLabel = targetMonth,
+                                nominalSalary = row.nominalSalary,
+                                totalAllowances = resolvedAllowances,
+                                totalSalary = totalSalary,
+                                totalDeductions = resolvedDeductions,
+                                netSalary = netSalary,
+                                isLatest = markAsLatest,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                    }
+
+                    val items = mutableListOf<SalaryLineItemEntity>()
+                    val allowList = if (row.allowanceItems.isNotEmpty()) row.allowanceItems else if (resolvedAllowances > 0L) {
+                        listOf(SalaryBreakdownInput("إجمالي المخصصات", resolvedAllowances))
+                    } else emptyList()
+                    val deductList = if (row.deductionItems.isNotEmpty()) row.deductionItems else if (resolvedDeductions > 0L) {
+                        listOf(SalaryBreakdownInput("إجمالي الاستقطاعات", resolvedDeductions))
+                    } else emptyList()
+
+                    allowList.forEachIndexed { i, it ->
+                        items.add(SalaryLineItemEntity(salaryRecordId = recordId, itemType = SalaryItemType.ALLOWANCE.name, title = it.title, amount = it.amount, sortOrder = i + 1))
+                    }
+                    deductList.forEachIndexed { i, it ->
+                        items.add(SalaryLineItemEntity(salaryRecordId = recordId, itemType = SalaryItemType.DEDUCTION.name, title = it.title, amount = it.amount, sortOrder = i + 1))
+                    }
+                    if (items.isNotEmpty()) {
+                        salaryDao.insertLineItems(items)
+                    }
+                }
+            }
+
+            Result.success(
+                SalaryImportResult(
+                    createdCount = created,
+                    updatedCount = updated,
+                    unmatchedNames = unmatched,
+                    monthLabel = cleanDefaultMonth,
+                    sourceFileName = sourceFileName
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     // News CRUD
     suspend fun saveNews(news: NewsEntity) = withContext(Dispatchers.IO) {
         if (news.id == 0L) newsDao.insertNews(news) else newsDao.updateNews(news)

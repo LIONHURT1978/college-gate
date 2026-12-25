@@ -74,6 +74,10 @@ fun UniversityPortalApp(viewModel: AppViewModel) {
     val importProgress by viewModel.importProgress.collectAsStateWithLifecycle()
     val lastBulkResult by viewModel.lastBulkResult.collectAsStateWithLifecycle()
     val lastSingleCred by viewModel.lastGeneratedSingleCred.collectAsStateWithLifecycle()
+    val parsedSalaryRows by viewModel.parsedSalaryRows.collectAsStateWithLifecycle()
+    val salaryImportSourceName by viewModel.salaryImportSourceName.collectAsStateWithLifecycle()
+    val salaryImportRunning by viewModel.salaryImportRunning.collectAsStateWithLifecycle()
+    val lastSalaryImportResult by viewModel.lastSalaryImportResult.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -244,6 +248,10 @@ fun UniversityPortalApp(viewModel: AppViewModel) {
                         importProgress = importProgress,
                         lastBulkResult = lastBulkResult,
                         lastSingleCred = lastSingleCred,
+                        parsedSalaryRows = parsedSalaryRows,
+                        salaryImportSourceName = salaryImportSourceName,
+                        salaryImportRunning = salaryImportRunning,
+                        lastSalaryImportResult = lastSalaryImportResult,
                         onClearSingleCred = viewModel::clearSingleCredDialog,
                         onCreateSingleUser = viewModel::createSingleUser,
                         onToggleUserActive = viewModel::toggleUserActive,
@@ -254,6 +262,12 @@ fun UniversityPortalApp(viewModel: AppViewModel) {
                         onCommitBulkImport = viewModel::commitBulkImport,
                         onClearImportPreview = viewModel::clearImportPreview,
                         onClearLastBulkResult = viewModel::clearLastBulkResult,
+                        onPickSalaryFile = viewModel::parseSalarySpreadsheetFile,
+                        onLoadSampleSalaries = viewModel::loadSampleMonthlySalaries,
+                        onCommitSalaryImport = viewModel::commitSalaryImport,
+                        onClearSalaryPreview = viewModel::clearSalaryImportPreview,
+                        onClearSalaryResult = viewModel::clearSalaryImportResult,
+                        onSaveManualSalary = viewModel::saveManualMonthlySalary,
                         onSaveNews = viewModel::saveNews,
                         onDeleteNews = viewModel::deleteNews,
                         onSaveVideo = viewModel::saveVideo,

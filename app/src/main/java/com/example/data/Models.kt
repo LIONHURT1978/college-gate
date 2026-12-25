@@ -66,3 +66,34 @@ data class BulkImportResult(
     val invalidRows: Int = 0,
     val sourceFileName: String = ""
 )
+
+data class SalaryBreakdownInput(
+    val title: String,
+    val amount: Long
+)
+
+data class ParsedSalaryRow(
+    val rowNumber: Int,
+    val lookupUsername: String = "",
+    val lookupMemberCode: String = "",
+    val lookupFullName: String = "",
+    val monthLabel: String = "",
+    val nominalSalary: Long = 0,
+    val totalAllowances: Long = 0,
+    val totalDeductions: Long = 0,
+    val allowanceItems: List<SalaryBreakdownInput> = emptyList(),
+    val deductionItems: List<SalaryBreakdownInput> = emptyList(),
+    val salaryGrade: String = "",
+    val salaryStep: String = ""
+) {
+    val totalSalary: Long get() = nominalSalary + totalAllowances
+    val netSalary: Long get() = (totalSalary - totalDeductions).coerceAtLeast(0L)
+}
+
+data class SalaryImportResult(
+    val createdCount: Int = 0,
+    val updatedCount: Int = 0,
+    val unmatchedNames: List<String> = emptyList(),
+    val monthLabel: String = "",
+    val sourceFileName: String = ""
+)

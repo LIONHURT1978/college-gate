@@ -31,6 +31,9 @@ interface UserDao {
     @Query("SELECT username FROM users")
     suspend fun getAllUsernames(): List<String>
 
+    @Query("SELECT * FROM users")
+    suspend fun getAllUsersOnce(): List<UserEntity>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertUser(user: UserEntity): Long
 
@@ -63,6 +66,18 @@ interface SalaryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSalaryRecord(record: SalaryRecordEntity): Long
+
+    @Update
+    suspend fun updateSalaryRecord(record: SalaryRecordEntity)
+
+    @Query("SELECT * FROM salary_records WHERE userId = :userId AND monthLabel = :monthLabel LIMIT 1")
+    suspend fun findByUserAndMonth(userId: Long, monthLabel: String): SalaryRecordEntity?
+
+    @Query("UPDATE salary_records SET isLatest = 0 WHERE userId = :userId")
+    suspend fun clearLatestFlag(userId: Long)
+
+    @Query("DELETE FROM salary_line_items WHERE salaryRecordId = :salaryId")
+    suspend fun deleteLineItemsForRecord(salaryId: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLineItems(items: List<SalaryLineItemEntity>)

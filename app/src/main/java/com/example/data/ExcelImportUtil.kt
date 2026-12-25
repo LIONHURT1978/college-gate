@@ -19,6 +19,14 @@ object ExcelImportUtil {
     private const val MAX_ROWS = 2000
 
     fun parseSpreadsheetUri(context: Context, uri: Uri, displayName: String): Result<List<ParsedAccountRow>> {
+        return readRawRowsFromUri(context, uri, displayName).map { mapRowsToAccounts(it) }
+    }
+
+    fun parseSalarySpreadsheetUri(context: Context, uri: Uri, displayName: String): Result<List<ParsedSalaryRow>> {
+        return readRawRowsFromUri(context, uri, displayName).map { mapRowsToSalaries(it) }
+    }
+
+    private fun readRawRowsFromUri(context: Context, uri: Uri, displayName: String): Result<List<List<String>>> {
         return try {
             val lower = displayName.lowercase()
             context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -39,7 +47,7 @@ object ExcelImportUtil {
                         parseCsvStream(buffered, null)
                     }
                 }
-                Result.success(mapRowsToAccounts(rawRows))
+                Result.success(rawRows)
             } ?: Result.failure(IllegalStateException("تعذر فتح الملف المحدد"))
         } catch (e: Exception) {
             Result.failure(e)
@@ -426,6 +434,132 @@ object ExcelImportUtil {
         sb.append("أحمد كريم جاسم,20260001,هندسة البرمجيات,طالب,,\n")
         sb.append("سارة علي محمود,20260002,الأمن السيبراني,طالب,,\n")
         sb.append("مصطفى حيدر شاكر,20260003,الذكاء الاصطناعي,موظف,,\n")
+        return sb.toString()
+    }
+
+    private fun mapRowsToSalaries(rawRows: List<List<String>>): List<ParsedSalaryRow> {
+        if (rawRows.isEmpty()) return emptyList()
+        val firstRow = rawRows.first().map { it.lowercase().trim() }
+        val hasHeader = firstRow.any {
+            it.contains("اسم") || it.contains("الراتب") || it.contains("مخصص") ||
+                it.contains("استقطاع") || it.contains("login") || it.contains("user") ||
+                it.contains("nominal") || it.contains("allowance") || it.contains("deduction") ||
+                it.contains("شهر") || it.contains("month") || it.contains("رقم")
+        }
+
+        val userIdx: Int
+        val codeIdx: Int
+        val nameIdx: Int
+        val monthIdx: Int
+        val nominalIdx: Int
+        val allowanceIdx: Int
+        val deductionIdx: Int
+        val allowanceDetailIdx: Int
+        val deductionDetailIdx: Int
+        val gradeIdx: Int
+        val stepIdx: Int
+        val dataRows: List<List<String>>
+
+        if (hasHeader) {
+            userIdx = findColumn(firstRow, listOf("اسم المستخدم", "login", "username", "user")) ?: -1
+            codeIdx = findColumn(firstRow, listOf("الرقم الوظيفي", "الرقم الجامعي", "الرقم", "code", "id")) ?: -1
+            nameIdx = findColumn(firstRow, listOf("الاسم الكامل", "الاسم", "name", "fullname")) ?: -1
+            monthIdx = findColumn(firstRow, listOf("الشهر", "month", "period")) ?: -1
+            nominalIdx = findColumn(firstRow, listOf("الراتب الاسمي", "الاسمي", "nominal", "basic")) ?: 3
+            allowanceDetailIdx = findColumn(firstRow, listOf("تفاصيل المخصصات", "allowance_details")) ?: -1
+            allowanceIdx = findColumn(firstRow, listOf("مجموع المخصصات", "المخصصات", "allowances", "allowance")) ?: 4
+            deductionDetailIdx = findColumn(firstRow, listOf("تفاصيل الاستقطاعات", "deduction_details")) ?: -1
+            deductionIdx = findColumn(firstRow, listOf("مجموع الاستقطاعات", "الاستقطاعات", "deductions", "deduction")) ?: 5
+            gradeIdx = findColumn(firstRow, listOf("الدرجة", "grade")) ?: -1
+            stepIdx = findColumn(firstRow, listOf("المرحلة", "step")) ?: -1
+            dataRows = rawRows.drop(1)
+        } else {
+            // Default order: Login | Code | Name | Nominal | Allowances | Deductions | Month
+            userIdx = 0
+            codeIdx = 1
+            nameIdx = 2
+            nominalIdx = 3
+            allowanceIdx = 4
+            deductionIdx = 5
+            monthIdx = 6
+            allowanceDetailIdx = 7
+            deductionDetailIdx = 8
+            gradeIdx = -1
+            stepIdx = -1
+            dataRows = rawRows
+        }
+
+        val results = mutableListOf<ParsedSalaryRow>()
+        dataRows.take(MAX_ROWS).forEachIndexed { idx, cols ->
+            val uName = if (userIdx >= 0) cols.getOrNull(userIdx)?.trim().orEmpty() else ""
+            val code = if (codeIdx >= 0) cols.getOrNull(codeIdx)?.trim().orEmpty() else ""
+            val fName = if (nameIdx >= 0) cols.getOrNull(nameIdx)?.trim().orEmpty() else ""
+            if (uName.isBlank() && code.isBlank() && fName.isBlank()) return@forEachIndexed
+
+            val nominal = parseMoneyCell(cols.getOrNull(nominalIdx))
+            val allowanceDetailStr = if (allowanceDetailIdx >= 0) cols.getOrNull(allowanceDetailIdx).orEmpty() else ""
+            val deductionDetailStr = if (deductionDetailIdx >= 0) cols.getOrNull(deductionDetailIdx).orEmpty() else ""
+            val parsedAllowItems = parseBreakdownText(allowanceDetailStr)
+            val parsedDeductItems = parseBreakdownText(deductionDetailStr)
+
+            val rawAllowances = parseMoneyCell(cols.getOrNull(allowanceIdx))
+            val rawDeductions = parseMoneyCell(cols.getOrNull(deductionIdx))
+            val totalAllowances = if (rawAllowances > 0L) rawAllowances else parsedAllowItems.sumOf { it.amount }
+            val totalDeductions = if (rawDeductions > 0L) rawDeductions else parsedDeductItems.sumOf { it.amount }
+
+            val month = if (monthIdx >= 0) cols.getOrNull(monthIdx)?.trim().orEmpty() else ""
+            val grade = if (gradeIdx >= 0) cols.getOrNull(gradeIdx)?.trim().orEmpty() else ""
+            val step = if (stepIdx >= 0) cols.getOrNull(stepIdx)?.trim().orEmpty() else ""
+
+            results.add(
+                ParsedSalaryRow(
+                    rowNumber = idx + if (hasHeader) 2 else 1,
+                    lookupUsername = uName,
+                    lookupMemberCode = code,
+                    lookupFullName = fName,
+                    monthLabel = month,
+                    nominalSalary = nominal,
+                    totalAllowances = totalAllowances,
+                    totalDeductions = totalDeductions,
+                    allowanceItems = parsedAllowItems,
+                    deductionItems = parsedDeductItems,
+                    salaryGrade = grade,
+                    salaryStep = step
+                )
+            )
+        }
+        return results
+    }
+
+    private fun parseMoneyCell(raw: String?): Long {
+        if (raw.isNullOrBlank()) return 0L
+        val western = raw.trim()
+            .replace("٠", "0").replace("١", "1").replace("٢", "2").replace("٣", "3").replace("٤", "4")
+            .replace("٥", "5").replace("٦", "6").replace("٧", "7").replace("٨", "8").replace("٩", "9")
+            .replace(",", "").replace(" ", "").replace("د.ع.", "").replace("د.ع", "")
+        return western.toDoubleOrNull()?.toLong()?.coerceAtLeast(0L) ?: 0L
+    }
+
+    /**
+     * Parses semicolon/pipe-separated breakdown items like: "حماية اجتماعية:1312 | ض_ص 1%:13650 | تقاعد:52500"
+     */
+    fun parseBreakdownText(raw: String): List<SalaryBreakdownInput> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split(Regex("[|؛;\n]+"))
+            .mapNotNull { entry ->
+                val idx = entry.lastIndexOf(':')
+                if (idx <= 0) return@mapNotNull null
+                val title = entry.substring(0, idx).trim()
+                val amount = parseMoneyCell(entry.substring(idx + 1))
+                if (title.isBlank() || amount <= 0L) null else SalaryBreakdownInput(title, amount)
+            }
+    }
+
+    fun buildSalaryTemplateCsv(): String {
+        val sb = StringBuilder()
+        sb.append("\uFEFF")
+        sb.append("اسم المستخدم,الرقم الوظيفي,الاسم الكامل,الراتب الاسمي,المخصصات,الاستقطاعات,الشهر,تفاصيل المخصصات,تفاصيل الاستقطاعات\n")
+        sb.append("admin,ADM-0001,وسام عبد الستار,525000,840000,100420,كانون الأول - 2026,\"مخصصات شهادة:236250|مخصصات جامعية:525000|موقع وخطورة:78750\",\"حماية اجتماعية:1312|ض_ص 1%:13650|تقاعد 10%:52500|ضريبة أخرى:32958\"\n")
         return sb.toString()
     }
 }

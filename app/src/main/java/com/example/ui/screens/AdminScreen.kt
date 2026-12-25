@@ -45,6 +45,10 @@ fun AdminScreen(
     importProgress: BulkImportProgress,
     lastBulkResult: BulkImportResult?,
     lastSingleCred: GeneratedCredential?,
+    parsedSalaryRows: List<ParsedSalaryRow>,
+    salaryImportSourceName: String,
+    salaryImportRunning: Boolean,
+    lastSalaryImportResult: SalaryImportResult?,
     onClearSingleCred: () -> Unit,
     onCreateSingleUser: (
         fullName: String,
@@ -65,6 +69,21 @@ fun AdminScreen(
     onCommitBulkImport: (String, Int) -> Unit,
     onClearImportPreview: () -> Unit,
     onClearLastBulkResult: () -> Unit,
+    onPickSalaryFile: (android.net.Uri, String) -> Unit,
+    onLoadSampleSalaries: (String) -> Unit,
+    onCommitSalaryImport: (String, Boolean) -> Unit,
+    onClearSalaryPreview: () -> Unit,
+    onClearSalaryResult: () -> Unit,
+    onSaveManualSalary: (
+        userId: Long,
+        monthLabel: String,
+        nominal: Long,
+        allowances: Long,
+        deductions: Long,
+        allowanceDetailsText: String,
+        deductionDetailsText: String,
+        markAsLatest: Boolean
+    ) -> Unit,
     onSaveNews: (NewsEntity) -> Unit,
     onDeleteNews: (Long) -> Unit,
     onSaveVideo: (VideoEntity) -> Unit,
@@ -73,7 +92,7 @@ fun AdminScreen(
     onBack: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("المستخدمون", "استيراد Excel", "الأخبار والوسائط", "الرسائل")
+    val tabs = listOf("المستخدمون", "استيراد Excel", "الرواتب", "الأخبار والوسائط", "الرسائل")
 
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -137,7 +156,21 @@ fun AdminScreen(
                 onClearResult = onClearLastBulkResult
             )
 
-            2 -> AdminNewsTab(
+            2 -> AdminSalariesTab(
+                users = users,
+                parsedRows = parsedSalaryRows,
+                sourceFileName = salaryImportSourceName,
+                isRunning = salaryImportRunning,
+                lastResult = lastSalaryImportResult,
+                onPickSalaryFile = onPickSalaryFile,
+                onLoadSampleSalaries = onLoadSampleSalaries,
+                onCommitImport = onCommitSalaryImport,
+                onClearPreview = onClearSalaryPreview,
+                onClearResult = onClearSalaryResult,
+                onSaveManualSalary = onSaveManualSalary
+            )
+
+            3 -> AdminNewsTab(
                 newsList = newsList,
                 videosList = videosList,
                 onSaveNews = onSaveNews,
@@ -146,7 +179,7 @@ fun AdminScreen(
                 onDeleteVideo = onDeleteVideo
             )
 
-            3 -> AdminInquiriesTab(
+            4 -> AdminInquiriesTab(
                 inquiries = inquiries,
                 onUpdateStatus = onUpdateInquiryStatus
             )

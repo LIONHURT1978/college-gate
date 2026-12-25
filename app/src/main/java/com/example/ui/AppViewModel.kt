@@ -115,6 +115,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _lastGeneratedSingleCred = MutableStateFlow<GeneratedCredential?>(null)
     val lastGeneratedSingleCred: StateFlow<GeneratedCredential?> = _lastGeneratedSingleCred.asStateFlow()
 
+    // Monthly Salary Excel Import State
+    private val _parsedSalaryRows = MutableStateFlow<List<ParsedSalaryRow>>(emptyList())
+    val parsedSalaryRows: StateFlow<List<ParsedSalaryRow>> = _parsedSalaryRows.asStateFlow()
+
+    private val _salaryImportSourceName = MutableStateFlow("")
+    val salaryImportSourceName: StateFlow<String> = _salaryImportSourceName.asStateFlow()
+
+    private val _salaryImportRunning = MutableStateFlow(false)
+    val salaryImportRunning: StateFlow<Boolean> = _salaryImportRunning.asStateFlow()
+
+    private val _lastSalaryImportResult = MutableStateFlow<SalaryImportResult?>(null)
+    val lastSalaryImportResult: StateFlow<SalaryImportResult?> = _lastSalaryImportResult.asStateFlow()
+
     init {
         viewModelScope.launch {
             repository.ensureCatalogSeeded()
@@ -512,6 +525,139 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             repository.updateInquiryStatus(id, status)
             showMessage("تم تحديث حالة الرسالة")
         }
+    }
+
+    // ADMIN MONTHLY SALARY MANAGEMENT & EXCEL IMPORT
+    fun parseSalarySpreadsheetFile(uri: Uri, displayName: String) {
+        if (!isAdmin()) return
+        viewModelScope.launch {
+            _salaryImportRunning.value = true
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ExcelImportUtil.parseSalarySpreadsheetUri(getApplication(), uri, displayName)
+            }
+            _salaryImportRunning.value = false
+            result.onSuccess { rows ->
+                if (rows.isEmpty()) {
+                    showMessage("كشف الرواتب لا يحتوي على صفوف صالحة")
+                } else {
+                    _parsedSalaryRows.value = rows
+                    _salaryImportSourceName.value = displayName
+                    _lastSalaryImportResult.value = null
+                    showMessage("تمت قراءة ${rows.size} راتب جاهز للتحديث")
+                }
+            }.onFailure { err ->
+                showMessage("خطأ في قراءة كشف الرواتب: ${err.message}")
+            }
+        }
+    }
+
+    fun loadSampleMonthlySalaries(monthLabel: String) {
+        if (!isAdmin()) return
+        val staff = allUsers.value.filter { it.role != UserRole.STUDENT.name }
+        if (staff.isEmpty()) {
+            showMessage("لا يوجد موظفون أو مدراء بعد")
+            return
+        }
+        val cleanMonth = monthLabel.trim().ifBlank { "كانون الأول - 2026" }
+        val sampleRows = staff.mapIndexed { idx, user ->
+            val nominal = if (user.role == UserRole.ADMIN.name) 525_000L else 480_000L
+            val allow = if (user.role == UserRole.ADMIN.name) 840_000L else 620_000L
+            val deduct = if (user.role == UserRole.ADMIN.name) 100_420L else 84_500L
+            ParsedSalaryRow(
+                rowNumber = idx + 2,
+                lookupUsername = user.username,
+                lookupMemberCode = user.memberCode,
+                lookupFullName = user.fullName,
+                monthLabel = cleanMonth,
+                nominalSalary = nominal,
+                totalAllowances = allow,
+                totalDeductions = deduct,
+                allowanceItems = listOf(
+                    SalaryBreakdownInput("مخصصات شهادة", (allow * 0.28).toLong()),
+                    SalaryBreakdownInput("مخصصات جامعية", (allow * 0.62).toLong()),
+                    SalaryBreakdownInput("مخصصات موقع وخطورة", allow - (allow * 0.28).toLong() - (allow * 0.62).toLong())
+                ),
+                deductionItems = listOf(
+                    SalaryBreakdownInput("حماية اجتماعية", 1_312L),
+                    SalaryBreakdownInput("ض_ص 1%", (deduct * 0.14).toLong()),
+                    SalaryBreakdownInput("تقاعد 10%", (nominal * 0.10).toLong()),
+                    SalaryBreakdownInput("استقطاعات أخرى", (deduct - 1_312L - (deduct * 0.14).toLong() - (nominal * 0.10).toLong()).coerceAtLeast(0L))
+                )
+            )
+        }
+        _parsedSalaryRows.value = sampleRows
+        _salaryImportSourceName.value = "sample_salaries.xlsx"
+        _lastSalaryImportResult.value = null
+        showMessage("تم تجهيز كشف تجريبي لـ ${sampleRows.size} موظف")
+    }
+
+    fun commitSalaryImport(defaultMonthLabel: String, markAsLatest: Boolean = true) {
+        if (!isAdmin()) {
+            showMessage("تحديث الرواتب متاح لمدير النظام فقط")
+            return
+        }
+        val rows = _parsedSalaryRows.value
+        if (rows.isEmpty()) return
+        viewModelScope.launch {
+            _salaryImportRunning.value = true
+            repository.bulkImportMonthlySalaries(
+                rows = rows,
+                defaultMonthLabel = defaultMonthLabel,
+                sourceFileName = _salaryImportSourceName.value,
+                markAsLatest = markAsLatest
+            ).onSuccess { res ->
+                _lastSalaryImportResult.value = res
+                _parsedSalaryRows.value = emptyList()
+                showMessage("تم إضافة ${res.createdCount} وتحديث ${res.updatedCount} راتب بنجاح")
+            }.onFailure { err ->
+                showMessage(err.message ?: "تعذر تحديث الرواتب")
+            }
+            _salaryImportRunning.value = false
+        }
+    }
+
+    fun saveManualMonthlySalary(
+        userId: Long,
+        monthLabel: String,
+        nominalSalary: Long,
+        totalAllowances: Long,
+        totalDeductions: Long,
+        allowanceDetailsText: String,
+        deductionDetailsText: String,
+        markAsLatest: Boolean = true
+    ) {
+        if (!isAdmin()) {
+            showMessage("تعديل الرواتب متاح لمدير النظام فقط")
+            return
+        }
+        if (nominalSalary <= 0L) {
+            showMessage("يرجى إدخال قيمة الراتب الاسمي بشكل صحيح")
+            return
+        }
+        viewModelScope.launch {
+            val allowItems = ExcelImportUtil.parseBreakdownText(allowanceDetailsText)
+            val deductItems = ExcelImportUtil.parseBreakdownText(deductionDetailsText)
+            val updated = repository.upsertMonthlySalaryForUser(
+                userId = userId,
+                monthLabel = monthLabel,
+                nominalSalary = nominalSalary,
+                totalAllowances = totalAllowances,
+                totalDeductions = totalDeductions,
+                allowanceItems = allowItems,
+                deductionItems = deductItems,
+                markAsLatest = markAsLatest
+            )
+            showMessage(if (updated) "تم تحديث راتب الشهر ($monthLabel)" else "تم إضافة راتب الشهر الجديد ($monthLabel)")
+        }
+    }
+
+    fun clearSalaryImportPreview() {
+        _parsedSalaryRows.value = emptyList()
+        _salaryImportSourceName.value = ""
+    }
+
+    fun clearSalaryImportResult() {
+        _lastSalaryImportResult.value = null
     }
 
     // Developer profile update (editable by Admin or directly on About page when admin)
